@@ -1,0 +1,209 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local localPlayer = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+local effectsEnabled = true
+local aimbotEnabled = false 
+local hidableLocked = false 
+
+-- // Settings
+local FOV_RADIUS = 90 
+local CIRCLE_TRANSPARENCY = 0.75 
+
+-- --- UI SETUP ---
+local screenGui = Instance.new("ScreenGui", localPlayer:WaitForChild("PlayerGui"))
+screenGui.Name = "BlindShot_Final_Fix"
+screenGui.ResetOnSpawn = false
+
+-- FOV Circle
+local fovCircle = Instance.new("Frame", screenGui)
+fovCircle.Size = UDim2.new(0, FOV_RADIUS * 2, 0, FOV_RADIUS * 2)
+fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+fovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
+fovCircle.BackgroundTransparency = 1
+fovCircle.Visible = false
+Instance.new("UICorner", fovCircle).CornerRadius = UDim.new(1, 0)
+local fovStroke = Instance.new("UIStroke", fovCircle)
+fovStroke.Color = Color3.new(1, 1, 1)
+fovStroke.Transparency = CIRCLE_TRANSPARENCY
+
+-- Main Panel
+local mainPanel = Instance.new("Frame", screenGui)
+mainPanel.Size = UDim2.new(0, 110, 0, 110)
+mainPanel.Position = UDim2.new(0.5, 20, 0.5, -35)
+mainPanel.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+mainPanel.Active = true
+Instance.new("UICorner", mainPanel).CornerRadius = UDim.new(0, 8)
+
+local lockBtn = Instance.new("TextButton", mainPanel)
+lockBtn.Size = UDim2.new(0, 18, 0, 18)
+lockBtn.Position = UDim2.new(0, 4, 0, 4)
+lockBtn.BackgroundTransparency = 1
+lockBtn.Text = "🔓"
+lockBtn.TextColor3 = Color3.new(1, 1, 1)
+
+local espBtn = Instance.new("TextButton", mainPanel)
+espBtn.Size = UDim2.new(0.85, 0, 0, 30)
+espBtn.Position = UDim2.new(0.075, 0, 0.25, 0)
+espBtn.BackgroundColor3 = Color3.fromRGB(0, 180, 0)
+espBtn.Text = "ESP: ON"
+espBtn.TextColor3 = Color3.new(1, 1, 1)
+Instance.new("UICorner", espBtn)
+
+local aimBtn = Instance.new("TextButton", mainPanel)
+aimBtn.Size = UDim2.new(0.85, 0, 0, 30)
+aimBtn.Position = UDim2.new(0.075, 0, 0.6, 0)
+aimBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+aimBtn.Text = "AIM: OFF"
+aimBtn.TextColor3 = Color3.new(1, 1, 1)
+Instance.new("UICorner", aimBtn)
+
+local hidableBtn = Instance.new("TextButton", screenGui)
+hidableBtn.Size = UDim2.new(0, 40, 0, 40)
+hidableBtn.Position = UDim2.new(0.5, -60, 0.5, -20)
+hidableBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+hidableBtn.Text = "MENU"
+hidableBtn.TextColor3 = Color3.new(1, 1, 1)
+Instance.new("UICorner", hidableBtn)
+
+-- --- IMPROVED DRAGGING SYSTEM ---
+local function makeDraggable(gui, isHidable)
+	local dragging
+	local dragInput
+	local dragStart
+	local startPos
+
+	local function update(input)
+		local delta = input.Position - dragStart
+		gui.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+	end
+
+	gui.InputBegan:Connect(function(input)
+		if isHidable and hidableLocked then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = gui.Position
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	gui.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			update(input)
+		end
+	end)
+end
+
+makeDraggable(mainPanel, false)
+makeDraggable(hidableBtn, true)
+
+-- --- ESP & TARGETING LOGIC ---
+local tracers = {}
+
+local function applyESP(character)
+	if not character or character == localPlayer.Character then return end
+	local highlight = character:FindFirstChild("ESPHighlight") or Instance.new("Highlight")
+	highlight.Name = "ESPHighlight"
+	highlight.Parent = character
+	highlight.FillColor = Color3.fromRGB(255, 0, 0)
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Enabled = effectsEnabled
+
+	if not tracers[character] then
+		local line = Instance.new("Frame", screenGui)
+		line.BorderSizePixel = 0
+		line.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+		line.AnchorPoint = Vector2.new(0.5, 0)
+		line.Visible = false
+		tracers[character] = line
+	end
+end
+
+-- Scan loop
+task.spawn(function()
+	while task.wait(1) do
+		for _, p in pairs(Players:GetPlayers()) do
+			if p.Character then applyESP(p.Character) end
+		end
+	end
+end)
+
+-- --- RENDER LOOP ---
+RunService.RenderStepped:Connect(function()
+	local origin = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y)
+	
+	for char, line in pairs(tracers) do
+		if char and char:FindFirstChild("HumanoidRootPart") then
+			local hrp = char.HumanoidRootPart
+			local screenPos, onScreen = camera:WorldToViewportPoint(hrp.Position)
+			
+			if onScreen and effectsEnabled then
+				local targetPos = Vector2.new(screenPos.X, screenPos.Y)
+				local dist = (targetPos - origin).Magnitude
+				local angle = math.atan2(targetPos.Y - origin.Y, targetPos.X - origin.X)
+				line.Visible = true
+				line.Size = UDim2.new(0, 1.5, 0, dist)
+				line.Position = UDim2.new(0, origin.X, 0, origin.Y)
+				line.Rotation = math.deg(angle) - 90
+			else
+				line.Visible = false
+			end
+			if char:FindFirstChild("ESPHighlight") then
+				char.ESPHighlight.Enabled = effectsEnabled
+			end
+		end
+	end
+
+	if aimbotEnabled then
+		local closest, shortest = nil, FOV_RADIUS
+		local center = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+		for _, p in pairs(Players:GetPlayers()) do
+			if p ~= localPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+				local hrp = p.Character.HumanoidRootPart
+				local pos, onScreen = camera:WorldToViewportPoint(hrp.Position)
+				if onScreen then
+					local d = (Vector2.new(pos.X, pos.Y) - center).Magnitude
+					if d < shortest then closest = hrp shortest = d end
+				end
+			end
+		end
+		if closest then
+			camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(camera.CFrame.Position, closest.Position), 0.15)
+		end
+	end
+end)
+
+-- --- BUTTON ACTIONS ---
+espBtn.MouseButton1Click:Connect(function()
+	effectsEnabled = not effectsEnabled
+	espBtn.Text = effectsEnabled and "ESP: ON" or "ESP: OFF"
+	espBtn.BackgroundColor3 = effectsEnabled and Color3.fromRGB(0, 180, 0) or Color3.fromRGB(180, 0, 0)
+end)
+
+aimBtn.MouseButton1Click:Connect(function()
+	aimbotEnabled = not aimbotEnabled
+	fovCircle.Visible = aimbotEnabled
+	aimBtn.Text = aimbotEnabled and "AIM: ON" or "AIM: OFF"
+	aimBtn.BackgroundColor3 = aimbotEnabled and Color3.fromRGB(0, 120, 255) or Color3.fromRGB(50, 50, 50)
+end)
+
+hidableBtn.MouseButton1Click:Connect(function() mainPanel.Visible = not mainPanel.Visible end)
+
+lockBtn.MouseButton1Click:Connect(function()
+	hidableLocked = not hidableLocked
+	lockBtn.Text = hidableLocked and "🔒" or "🔓"
+end)
